@@ -5,6 +5,10 @@ on:
   push:
     branches: [ main ]
 
+concurrency:
+  group: batterylab-ios-build
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
