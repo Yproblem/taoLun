@@ -1,0 +1,24 @@
+name: BatteryLab
+options:
+  bundleIdPrefix: cc.yproblem
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+targets:
+  BatteryLab:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: BatteryLab
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.yproblem.batterylab
+        PRODUCT_NAME: BatteryLab
+        INFOPLIST_KEY_CFBundleDisplayName: 电池实验室
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
