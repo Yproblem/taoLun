@@ -154,11 +154,13 @@ private enum IORegistryBatteryReader {
             }
 
             let dictionary = properties as NSDictionary
-            var merged = dictionary
+            var merged: [String: Any] = dictionary as? [String: Any] ?? [:]
             if let batteryData = dictionary["BatteryData"] as? NSDictionary {
-                let combined = NSMutableDictionary(dictionary: batteryData)
-                dictionary.forEach { key, value in combined[key] = value }
-                merged = combined
+                batteryData.forEach { key, value in
+                    if let stringKey = key as? String {
+                        merged[stringKey] = value
+                    }
+                }
             }
 
             func number(_ keys: [String]) -> Double? {
