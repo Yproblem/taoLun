@@ -91,7 +91,7 @@ final class BatteryModel: ObservableObject {
 /// 是否能访问 AppleSmartBattery 仍由目标 iOS 版本和进程权限决定。
 private enum IORegistryBatteryReader {
     private typealias ServiceMatching = @convention(c) (UnsafePointer<CChar>) -> Unmanaged<CFMutableDictionary>?
-    private typealias GetMatchingService = @convention(c) (UInt32, CFDictionary) -> UInt32
+    private typealias GetMatchingService = @convention(c) (UInt32, Unmanaged<CFMutableDictionary>) -> UInt32
     private typealias CreateProperties = @convention(c) (UInt32, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>, CFAllocator?, UInt32) -> Int32
     private typealias ReleaseObject = @convention(c) (UInt32) -> Int32
 
@@ -135,11 +135,9 @@ private enum IORegistryBatteryReader {
                 continue
             }
 
-            let match = unmanagedMatch.takeRetainedValue()
-            // IOServiceGetMatchingService 会消费 matching dictionary；额外 retain
-            // 一次，避免与 Swift 管理的引用发生所有权冲突。
-            CFRetain(match)
-            let service = getMatchingService(0, match as CFDictionary)
+            // IOServiceGetMatchingService 会消费 matching dictionary 的 +1 引用；
+            // 直接传递 Unmanaged，避免 ARC 再次释放或重复 retain。
+            let service = getMatchingService(0, unmanagedMatch)
             guard service != 0 else {
                 lastFailure = "系统没有向当前 App 暴露 \(serviceName)"
                 continue
