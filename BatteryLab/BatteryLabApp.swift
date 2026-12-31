@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
-import IOKit
-import IOKit.ps
+import CoreFoundation
+import Darwin
 
 @main
 struct BatteryLabApp: App {
@@ -59,23 +59,59 @@ final class BatteryModel: ObservableObject {
         default: snapshot.state = "未知"
         }
 
-        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
-        let sources = IOPSCopyPowerSourcesList(info).takeRetainedValue() as Array
-        for source in sources {
-            guard let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any] else { continue }
-            snapshot.externalPower = (description[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-            if let capacity = description[kIOPSCurrentCapacityKey] as? NSNumber {
-                snapshot.currentCapacity = capacity.doubleValue
-            }
-            if let capacity = description[kIOPSMaxCapacityKey] as? NSNumber {
-                snapshot.maxCapacity = capacity.doubleValue
-            }
+        // 动态探测系统电源服务符号，不链接私有 IOKit 模块。
+        // 若当前 iOS 不导出这些符号，安全回退为不可读，不显示伪造容量。
+        if let power = PowerSourceReader.read() {
+            snapshot.currentCapacity = power.currentCapacity
+            snapshot.maxCapacity = power.maxCapacity
+            snapshot.externalPower = power.externalPower
         }
 
-        // iOS 沙盒没有向普通第三方 App 稳定开放这些电芯/充电协商字段。
-        // 未取得真实读数时保持 nil，绝不以固定值或估算值冒充实测数据。
         data = snapshot
         lastUpdated = Date()
+    }
+}
+
+private enum PowerSourceReader {
+    private typealias CopyInfo = @convention(c) () -> Unmanaged<CFTypeRef>?
+    private typealias CopyList = @convention(c) (CFTypeRef) -> Unmanaged<CFArray>?
+    private typealias GetDescription = @convention(c) (CFTypeRef, CFTypeRef) -> Unmanaged<CFDictionary>?
+
+    struct Result {
+        let currentCapacity: Double?
+        let maxCapacity: Double?
+        let externalPower: Bool
+    }
+
+    static func read() -> Result? {
+        guard let handle = dlopen(nil, RTLD_NOW) else { return nil }
+        defer { dlclose(handle) }
+
+        guard
+            let copyInfoSymbol = dlsym(handle, "IOPSCopyPowerSourcesInfo"),
+            let copyListSymbol = dlsym(handle, "IOPSCopyPowerSourcesList"),
+            let descriptionSymbol = dlsym(handle, "IOPSGetPowerSourceDescription")
+        else { return nil }
+
+        let copyInfo = unsafeBitCast(copyInfoSymbol, to: CopyInfo.self)
+        let copyList = unsafeBitCast(copyListSymbol, to: CopyList.self)
+        let getDescription = unsafeBitCast(descriptionSymbol, to: GetDescription.self)
+
+        guard let info = copyInfo()?.takeRetainedValue(),
+              let list = copyList(info)?.takeRetainedValue() as? [AnyObject],
+              let source = list.first,
+              let rawDescription = getDescription(info, source)?.takeUnretainedValue()
+        else { return nil }
+
+        let description = rawDescription as NSDictionary
+        let current = (description["Current Capacity"] as? NSNumber)?.doubleValue
+        let maximum = (description["Max Capacity"] as? NSNumber)?.doubleValue
+        let state = description["Power Source State"] as? String
+        return Result(
+            currentCapacity: current,
+            maxCapacity: maximum,
+            externalPower: state == "AC Power"
+        )
     }
 }
 
@@ -180,7 +216,7 @@ struct DashboardView: View {
         NavigationView {
             List {
                 Section("数据来源") {
-                    Text("本应用由独立 Swift 源码编写，Bundle ID 为 cc.yproblem.batterylab。电量通过 iOS 设备接口读取；容量字段尝试读取系统电源服务返回值。")
+                    Text("本应用由独立 Swift 源码编写，Bundle ID 为 cc.yproblem.batterylab。电量通过 iOS 设备接口读取；容量模块会动态探测系统电源服务是否可用。")
                     Text("设计容量、循环次数、电芯温度、电芯电压/电流及 USB-PD 协商档位并未由普通 iOS App 稳定开放。界面显示“系统未开放”表示当前版本没有取得可验证的真实数据。")
                     Text("电池端功率与充电器输入侧功率不是同一个测量值。只有在同时取得真实电压和电流后才计算功率。")
                     Text("本版本不伪造历史曲线；后续只有在数据源可验证时才记录。")
